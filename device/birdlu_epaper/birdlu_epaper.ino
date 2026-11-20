@@ -34,6 +34,7 @@
 #define PWR_BUTTON_PIN 18  // low = pressed
 #define LED_G_PIN 3        // green LED, low = on; the red one is the charger's own
 #define BOOT_BUTTON_PIN 0  // the side button BOOT, low = pressed
+#define BAT_ADC_PIN 4      // battery voltage through a 200k/200k divider (Waveshare's 01_ADC_Test: x 2)
 #define CHUNK 512          // stereo frames per write
 
 static Voice voice;
@@ -49,6 +50,21 @@ static const char* STEP_NAMES[] = {"loud", "medium", "quiet", "silent"};
 static int volStep = 0;
 static uint32_t stepShownUntil = 0;
 static String lastText;                          // what to sing again on a long press
+static int batteryBars = -1;                     // 0-4 quarters, shown in the bird face's top-right corner
+static int batteryPct = -1;
+
+// the battery: a lithium cell's voltage to percent (4.2 V full, 3.3 V empty; on USB it reads full)
+static int readBattery() {
+  uint32_t mv = 0;
+  for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(BAT_ADC_PIN);
+  float v = mv / 16.f * 2 / 1000.f;
+  static const float V[] = {3.30f, 3.40f, 3.50f, 3.60f, 3.70f, 3.80f, 3.90f, 4.00f, 4.10f, 4.20f};
+  static const float P[] = {0, 3, 7, 15, 32, 50, 65, 78, 90, 100};
+  if (v <= V[0]) return 0;
+  for (int i = 1; i < 10; i++)
+    if (v <= V[i]) return (int)(P[i - 1] + (P[i] - P[i - 1]) * (v - V[i - 1]) / (V[i] - V[i - 1]));
+  return 100;
+}
 static uint32_t buildMs = 0;
 static char ssid[16], password[12], qrText[64];
 // the Listen page. For now the laptop's test server (lab/serve_https.py, home Wi-Fi only); once the Listen page is
@@ -58,7 +74,7 @@ static char sendCaption[32];
 static int face = 0;                            // 0 the bird, 1 listen, 2 send
 
 static void showFace() {
-  if (face == 0) screenBird(-1);
+  if (face == 0) screenBird(-1, batteryBars);
   else if (face == 1) screenQr(LISTEN_URL, "scan to listen");
   else screenQr(qrText, sendCaption);
 }
@@ -172,7 +188,7 @@ static void nextVolume() {
   Serial.printf("volume: %s\n", STEP_NAMES[volStep]);
   if (volStep != 3 && voiceReady && !singing) queueMessage("\x01");   // hear the new level
   face = 0;
-  screenBird(3 - volStep);                     // 3 bars loud ... 0 silent
+  screenBird(3 - volStep, batteryBars);        // 3 bars loud ... 0 silent
   stepShownUntil = millis() + 3000;
 }
 
@@ -234,9 +250,9 @@ static void identity() {
 static void info() {
   int n = 0;
   for (int c = 0; c < 128; c++) n += voice.letter[c].n > 0;
-  Serial.printf("BirdLU board %s: %d sounds and two calls built in %u ms; punctuation %d, calls %d, volume %d; free PSRAM %u KB; "
+  Serial.printf("BirdLU board %s: %d sounds and two calls built in %u ms; punctuation %d, calls %d, volume %d; free PSRAM %u KB; battery %d%%; "
                 "%d messages kept, %u KB free for more; next forest song in %d s\n",
-                ssid, n, (unsigned)buildMs, punct, frames, vol, (unsigned)(ESP.getFreePsram() / 1024),
+                ssid, n, (unsigned)buildMs, punct, frames, vol, (unsigned)(ESP.getFreePsram() / 1024), batteryPct,
                 historyCount(), (unsigned)(historyFreeBytes() / 1024), (int)((int32_t)(nextForestAt - millis()) / 1000));
 }
 
@@ -288,11 +304,13 @@ void setup() {
   messages = xQueueCreate(8, sizeof(char*));
   Serial.printf("history: %s, %d messages\n", historyBegin() ? "ready" : "NOT MOUNTED", historyCount());
   identity();
+  batteryPct = readBattery();
+  batteryBars = (batteryPct + 12) / 25;
   showFace();
   netBegin(ssid, password, onSay);              // phones can join while the voice is being built
 
   uint32_t t0 = millis();
-  buildVoice(voice);
+  buildVoice(voice);                            // always from the numbers: the board keeps no sound, only text
   buildMs = millis() - t0;
   voiceReady = true;
   nextForestAt = millis() + forestDelay();
@@ -325,6 +343,15 @@ void loop() {
   if (stepShownUntil && (int32_t)(millis() - stepShownUntil) >= 0) {   // the volume sign goes away
     stepShownUntil = 0;
     if (face == 0) showFace();
+  }
+
+  // the battery, once a minute; the screen changes only when a quarter is gained or lost
+  static uint32_t batteryAt = 0;
+  if (millis() - batteryAt > 60000) {
+    batteryAt = millis();
+    batteryPct = readBattery();
+    int bars = (batteryPct + 12) / 25;
+    if (bars != batteryBars) { batteryBars = bars; if (face == 0 && !stepShownUntil) showFace(); }
   }
 
   // the forest: a random message of the history, when nothing else is being sung

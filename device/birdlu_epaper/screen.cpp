@@ -52,7 +52,7 @@ void screenBegin() {
   canvas.setTextWrap(false);
 }
 
-void screenBird(int volumeBars) {
+void screenBird(int volumeBars, int batteryBars) {
   canvas.fillScreen(1);                                   // black
   canvas.drawBitmap(0, 0, BIRD_IMAGE, 200, 200, 0);       // the image's white pixels
   if (volumeBars >= 0) {                                  // three rising bars in the top-left corner, white on black
@@ -62,6 +62,11 @@ void screenBird(int volumeBars) {
       else canvas.drawRect(x, y, 6, h, 0);
     }
     if (volumeBars == 0) canvas.drawLine(4, 6, 32, 32, 0);   // silent: crossed out
+  }
+  if (batteryBars >= 0) {                                 // a small battery in the top-right corner, white on black
+    canvas.drawRect(164, 8, 27, 13, 0);
+    canvas.fillRect(191, 11, 3, 7, 0);
+    for (int b = 0; b < batteryBars && b < 4; b++) canvas.fillRect(166 + b * 6, 10, 5, 9, 0);
   }
   push();
 }

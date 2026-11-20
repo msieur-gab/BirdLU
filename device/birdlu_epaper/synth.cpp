@@ -36,6 +36,13 @@ struct Rng {
     double u2 = u();
     return mean + sd * sqrt(-2 * log(1 - u1)) * cos(2 * PI_D * u2);
   }
+  // the same draw for the wobble's noise (thousands per note), shaped in float: the board's FPU does float only,
+  // double runs in software and made the voice take 19 s to build. Same random numbers; differs by ~1e-7.
+  float Nf() {
+    double u1 = u();
+    double u2 = u();
+    return sqrtf(-2.f * logf((float)(1 - u1))) * cosf((float)(2 * PI_D) * (float)u2);
+  }
 };
 
 // value of the 48 points (evenly spaced over 0..1) at x
@@ -60,7 +67,7 @@ Sound singModel(const Model& m, uint32_t seed, float wobble) {
     // a slow random wobble (noise averaged over 200 samples), as in JS
     float* noise = (float*)bird_alloc(sizeof(float) * (k + 200));
     float* w = (float*)bird_alloc(sizeof(float) * k);
-    for (int j = 0; j < k + 200; j++) noise[j] = (float)N.N();
+    for (int j = 0; j < k + 200; j++) noise[j] = N.Nf();
     double acc = 0, sq = 0, mean = 0;
     for (int j = 0; j < 200; j++) acc += noise[j];
     for (int j = 0; j < k; j++) { w[j] = (float)(acc / 200); acc += (double)noise[j + 200] - noise[j]; mean += w[j]; }
