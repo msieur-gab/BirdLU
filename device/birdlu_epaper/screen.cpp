@@ -52,9 +52,17 @@ void screenBegin() {
   canvas.setTextWrap(false);
 }
 
-void screenBird() {
+void screenBird(int volumeBars) {
   canvas.fillScreen(1);                                   // black
   canvas.drawBitmap(0, 0, BIRD_IMAGE, 200, 200, 0);       // the image's white pixels
+  if (volumeBars >= 0) {                                  // three rising bars in the top-left corner, white on black
+    for (int b = 0; b < 3; b++) {
+      int x = 6 + b * 9, h = 8 + b * 6, y = 30 - h;
+      if (b < volumeBars) canvas.fillRect(x, y, 6, h, 0);
+      else canvas.drawRect(x, y, 6, h, 0);
+    }
+    if (volumeBars == 0) canvas.drawLine(4, 6, 32, 32, 0);   // silent: crossed out
+  }
   push();
 }
 

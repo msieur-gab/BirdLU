@@ -7,6 +7,9 @@
 // the board cannot serve); a QR code that joins the board's Wi-Fi, where the phone opens the Send page (captive
 // portal). A message sent is sung at once, in order, and kept for ever in the board's memory (history.cpp); then,
 // like a forest (Gab, 20 Nov), every 5 to 15 minutes the board sings one message of the history at random.
+// On the board (step 2, Gab's choices): the side button BOOT steps the volume, loud, medium, quiet, silent (kept after
+// power-off), with the closing call at the new level and a sign on the bird face; holding the screen for a second
+// sings the last message again; a short tap still changes the face.
 // Over USB (115200), one line at a time (device/say.py; opening the port can restart the board):
 //   a sentence | /dump <sentence> (sound sent back: DUMP <n>, n mono int16 at 44.1 kHz, END) |
 //   /punct 0|1 | /frames 0|1 | /vol 0-100 | /info | /forest (sing a random one now) | /history
@@ -30,6 +33,7 @@
 #define VBAT_HOLD_PIN 17   // high = stay on when on battery
 #define PWR_BUTTON_PIN 18  // low = pressed
 #define LED_G_PIN 3        // green LED, low = on; the red one is the charger's own
+#define BOOT_BUTTON_PIN 0  // the side button BOOT, low = pressed
 #define CHUNK 512          // stereo frames per write
 
 static Voice voice;
@@ -39,6 +43,12 @@ static i2c_master_dev_handle_t touch = NULL;
 static QueueHandle_t messages;
 static bool punct = true, frames = true;
 static int vol = 100;      // the codec maps 0-100 to -50..0 dB: 60 was -20 dB, far too quiet (Gab, 20 Nov)
+// the volume steps: 0 dB, -7.5 dB, -15 dB, and silent (nothing is sung, the forest stays quiet)
+static const int STEPS[] = {100, 85, 70, 0};
+static const char* STEP_NAMES[] = {"loud", "medium", "quiet", "silent"};
+static int volStep = 0;
+static uint32_t stepShownUntil = 0;
+static String lastText;                          // what to sing again on a long press
 static uint32_t buildMs = 0;
 static char ssid[16], password[12], qrText[64];
 // the Listen page. For now the laptop's test server (lab/serve_https.py, home Wi-Fi only); once the Listen page is
@@ -48,7 +58,7 @@ static char sendCaption[32];
 static int face = 0;                            // 0 the bird, 1 listen, 2 send
 
 static void showFace() {
-  if (face == 0) screenBird();
+  if (face == 0) screenBird(-1);
   else if (face == 1) screenQr(LISTEN_URL, "scan to listen");
   else screenQr(qrText, sendCaption);
 }
@@ -94,6 +104,7 @@ static void dump(const Sound& s) {
 }
 
 static void sing(const char* text, bool toLaptop) {
+  if (!toLaptop && volStep == 3) { Serial.printf("silent: not sung: %s\n", text); return; }
   char* sung = (char*)bird_alloc(2048);
   uint32_t t0 = millis();
   Sound s = singText(voice, text, punct, frames, sung, 2048);
@@ -110,7 +121,8 @@ static void singer(void*) {
   for (;;)
     if (xQueueReceive(messages, &text, portMAX_DELAY) == pdTRUE) {
       singing = true;
-      sing(text, false);
+      if (text[0] == '\x01') play(voice.close);    // the volume step's call
+      else sing(text, false);
       free(text);
       nextForestAt = millis() + forestDelay();
       singing = false;
@@ -136,8 +148,40 @@ static void onSay(const String& text, uint32_t when, String& reply) {
   reply = !voiceReady ? "Sent. The bird is waking up and will sing it in a few seconds."
         : waiting > 1 ? "Sent. The bird will sing it after " + String(waiting - 1) + " other message" + (waiting > 2 ? "s." : ".")
         : "Sent. The bird is singing it.";
+  if (volStep == 3) reply = "Kept. The bird is silent now: its side button wakes it.";
   reply += " It joins the " + String(historyCount()) + " messages the bird keeps.";
+  lastText = text;
   Serial.printf("from the phone: %s\n", text.c_str());
+}
+
+// ---------- volume, replay ----------
+
+static void applyVolume() {
+  vol = STEPS[volStep];
+  esp_codec_dev_set_out_mute(playback, volStep == 3);
+  esp_codec_dev_set_out_vol(playback, vol ? vol : 1);
+}
+
+static void nextVolume() {
+  volStep = (volStep + 1) % 4;
+  applyVolume();
+  Preferences p;
+  p.begin("birdlu", false);
+  p.putUChar("vol_step", volStep);
+  p.end();
+  Serial.printf("volume: %s\n", STEP_NAMES[volStep]);
+  if (volStep != 3 && voiceReady && !singing) queueMessage("\x01");   // hear the new level
+  face = 0;
+  screenBird(3 - volStep);                     // 3 bars loud ... 0 silent
+  stepShownUntil = millis() + 3000;
+}
+
+static void replay() {
+  String text = lastText;
+  if (!text.length() && historyCount()) text = historyAt(esp_random() % historyCount());
+  if (!text.length()) return;
+  Serial.printf("replay: %s\n", text.c_str());
+  queueMessage(text.c_str());
 }
 
 // ---------- touch, power, identity ----------
@@ -200,6 +244,7 @@ void setup() {
   pinMode(VBAT_HOLD_PIN, OUTPUT);
   digitalWrite(VBAT_HOLD_PIN, HIGH);            // first thing: keep the battery power on
   pinMode(PWR_BUTTON_PIN, INPUT_PULLUP);
+  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   pinMode(LED_G_PIN, OUTPUT);
   digitalWrite(LED_G_PIN, LOW);                 // green light: the board is on
   Serial.begin(115200);
@@ -214,7 +259,13 @@ void setup() {
   cfg.out_mode = CODEC_I2S_MODE_STD;
   init_codec(&cfg);
   playback = get_playback_handle();
-  esp_codec_dev_set_out_vol(playback, vol);
+  {
+    Preferences p;
+    p.begin("birdlu", true);
+    volStep = p.getUChar("vol_step", 0) % 4;
+    p.end();
+  }
+  applyVolume();
   esp_codec_dev_sample_info_t fs = {};
   fs.sample_rate = SR;
   fs.channel = 2;
@@ -253,13 +304,28 @@ void setup() {
 void loop() {
   powerButton();
   netLoop();
-  static bool wasTouched = false;
+  // the screen: a short tap changes the face, holding it for a second sings the last message again
+  static bool wasTouched = false, longDone = false;
+  static uint32_t touchStart = 0;
   bool t = touched();
-  if (t && !wasTouched) {                       // a tap: the next face
-    face = (face + 1) % 3;
-    showFace();
-  }
+  if (t && !wasTouched) { touchStart = millis(); longDone = false; }
+  if (t && !longDone && millis() - touchStart >= 900) { longDone = true; replay(); }
+  if (!t && wasTouched && !longDone) { face = (face + 1) % 3; stepShownUntil = 0; showFace(); }
   wasTouched = t;
+
+  // the side button BOOT: the next volume step
+  static bool bootWas = false;
+  static uint32_t bootChanged = 0;
+  bool boot = digitalRead(BOOT_BUTTON_PIN) == LOW;
+  if (boot != bootWas && millis() - bootChanged > 40) {
+    bootChanged = millis();
+    bootWas = boot;
+    if (boot) nextVolume();
+  }
+  if (stepShownUntil && (int32_t)(millis() - stepShownUntil) >= 0) {   // the volume sign goes away
+    stepShownUntil = 0;
+    if (face == 0) showFace();
+  }
 
   // the forest: a random message of the history, when nothing else is being sung
   if (voiceReady && !singing && historyCount() > 0 && uxQueueMessagesWaiting(messages) == 0 &&
@@ -271,6 +337,7 @@ void loop() {
     Serial.printf("forest: message %d of %d\n", i + 1, historyCount());
     nextForestAt = millis() + forestDelay();      // until the singer sets it again after the song
     queueMessage(text.c_str());
+    lastText = text;
   }
 
   if (Serial.available()) {
@@ -280,11 +347,14 @@ void loop() {
     if (line.startsWith("/punct ")) { punct = line.substring(7).toInt() != 0; info(); return; }
     if (line.startsWith("/frames ")) { frames = line.substring(8).toInt() != 0; info(); return; }
     if (line.startsWith("/vol ")) { vol = constrain(line.substring(5).toInt(), 0, 100); esp_codec_dev_set_out_vol(playback, vol); info(); return; }
+    if (line == "/next-volume") { nextVolume(); return; }
+    if (line == "/replay") { replay(); return; }
     if (line == "/info") { info(); return; }
     if (line == "/forest") { nextForestAt = millis(); return; }
     if (line == "/history") { for (int i = 0; i < historyCount(); i++) Serial.printf("%d\t%s\n", i + 1, historyAt(i).c_str()); return; }
     if (line.startsWith("/dump ")) { sing(line.c_str() + 6, true); return; }
     queueMessage(line.c_str());
+    lastText = line;
   }
   delay(10);
 }
