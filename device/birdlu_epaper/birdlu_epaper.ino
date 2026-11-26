@@ -36,6 +36,11 @@
 #define BOOT_BUTTON_PIN 0  // the side button BOOT, low = pressed
 #define BAT_ADC_PIN 4      // battery voltage through a 200k/200k divider (Waveshare's 01_ADC_Test: x 2)
 #define CHUNK 512          // stereo frames per write
+// the Meshtastic node (Seeed XIAO nRF52840 + Wio-SX1262, "Aphrodite"), serial module in TEXTMSG mode: its D6 (TX) is
+// wired to the 2x6 header's GP2, grounds joined. Each text it receives comes out as "SHORT: text" at 38400 8N1.
+// The board only listens: nothing is wired back, so nothing can reach the mesh from here.
+#define MESH_RX_PIN 2
+#define MESH_BAUD 38400
 
 static Voice voice;
 static bool voiceReady = false;
@@ -170,6 +175,33 @@ static void onSay(const String& text, uint32_t when, String& reply) {
   Serial.printf("from the phone: %s\n", text.c_str());
 }
 
+// a message from the mesh: kept and sung like one from a phone
+static void onMesh(const String& line) {
+  int sep = line.indexOf(": ");
+  if (sep < 1 || sep > 12) return;                     // not "SHORT: text": noise on the wire, ignored
+  String from = line.substring(0, sep), text = line.substring(sep + 2);
+  text.trim();
+  if (!text.length()) return;
+  if (!historyAdd(text, time(nullptr) > 1700000000 ? (uint32_t)time(nullptr) : 0))
+    Serial.println("history: memory full, message not kept");
+  if (!queueMessage(text.c_str())) { Serial.println("mesh: the bird is busy, message kept but not sung"); return; }
+  lastText = text;
+  Serial.printf("from the mesh (%s): %s\n", from.c_str(), text.c_str());
+}
+
+static void meshLoop() {
+  static char buf[256];
+  static int n = 0;
+  while (Serial1.available()) {
+    int c = Serial1.read();
+    if (c == '\n' || c == '\r') {
+      if (n) { buf[n] = 0; onMesh(String(buf)); n = 0; }
+    } else if (c >= 0x20) {                          // printable, UTF-8 included
+      if (n < (int)sizeof(buf) - 1) buf[n++] = (char)c;
+    }
+  }
+}
+
 // ---------- volume, replay ----------
 
 static void applyVolume() {
@@ -302,6 +334,8 @@ void setup() {
   Serial.printf("touch %s\n", touch ? "ready" : "not found");
 
   messages = xQueueCreate(8, sizeof(char*));
+  Serial1.begin(MESH_BAUD, SERIAL_8N1, MESH_RX_PIN, -1);   // receive only
+  gpio_pullup_en((gpio_num_t)MESH_RX_PIN);                // quiet line when no node is plugged
   Serial.printf("history: %s, %d messages\n", historyBegin() ? "ready" : "NOT MOUNTED", historyCount());
   identity();
   batteryPct = readBattery();
@@ -322,6 +356,7 @@ void setup() {
 void loop() {
   powerButton();
   netLoop();
+  meshLoop();
   // the screen: a short tap changes the face, holding it for a second sings the last message again
   static bool wasTouched = false, longDone = false;
   static uint32_t touchStart = 0;

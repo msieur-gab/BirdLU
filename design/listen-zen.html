@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BirdLU Listen</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap">
+<style>
+/* Layout: a raked gravel garden around one stone (the listen button) fills the top; the letter is written below in ink. */
+:root {
+  --paper: #ECECE9;
+  --rake: #C6C6C1;
+  --stone: #2A2A28;
+  --ink: #1B1B1A;
+  --ink-soft: #76766F;
+  --ink-wet: #A6A6A0;
+  --hair: #D6D6D1;
+  --display: "Shippori Mincho", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --ui: "Zen Kaku Gothic New", "Hiragino Sans", system-ui, sans-serif;
+}
+/* One look only: paper and ink, whatever the phone's dark setting (Gab, 26 Nov). */
+:root { color-scheme: light; }
+
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper); color: var(--ink); font-family: var(--ui);
+  overflow: hidden; -webkit-tap-highlight-color: transparent;
+}
+.app { height: 100%; display: grid; grid-template-rows: auto minmax(190px, 1fr) auto; }
+.gutter {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+header { display: flex; justify-content: space-between; align-items: baseline; padding-block: 18px 0; }
+.mark { font-size: 0.8rem; letter-spacing: 0.32em; text-transform: uppercase; font-weight: 500; }
+.tag { font-size: 0.7rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-soft); }
+
+.garden {
+  position: relative; min-height: 0;
+  -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent 100%);
+          mask-image: radial-gradient(closest-side, #000 62%, transparent 100%);
+}
+.garden canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stone {
+  position: absolute; border: 0; background: transparent; border-radius: 50%;
+  cursor: pointer; padding: 0; transform: translate(-50%, -50%);
+}
+.stone:focus-visible { outline: 1px dashed var(--ink-soft); outline-offset: 8px; }
+
+.lower {
+  display: grid; gap: 22px; justify-items: center; text-align: center;
+  padding-block: 4px 14px; max-width: 34rem; width: 100%; margin: 0 auto; box-sizing: border-box;
+}
+.status { display: grid; gap: 4px; min-height: 2.9rem; transition: opacity 0.6s ease; }
+.status.fading { opacity: 0; }
+.status b { font-weight: 400; font-size: 0.95rem; letter-spacing: 0.06em; }
+.status span { font-size: 0.78rem; letter-spacing: 0.08em; color: var(--ink-soft); }
+
+.letter { display: grid; gap: 10px; min-height: 7.2rem; align-content: start; }
+.message {
+  font-family: var(--display); font-weight: 400;
+  font-size: clamp(1.55rem, 6.4vw, 2.25rem); line-height: 1.45; text-wrap: balance;
+  margin: 0; transition: opacity 0.9s ease, filter 0.9s ease;
+}
+.message.leaving { opacity: 0; filter: blur(4px); }
+.word { display: inline-block; white-space: nowrap; }
+.ch { display: inline-block; opacity: 0; animation: ink 1.7s cubic-bezier(.2,.6,.2,1) forwards; }
+.message.still .ch { opacity: 1; animation: none; }
+@keyframes ink {
+  0%   { opacity: 0; filter: blur(8px); transform: translateY(3px) scale(1.07); color: var(--ink-wet); text-shadow: 0 0 14px var(--ink-wet); }
+  45%  { opacity: 0.85; filter: blur(1.2px); color: var(--ink); text-shadow: 0 0 5px var(--ink-wet); }
+  100% { opacity: 1; filter: blur(0); transform: none; color: var(--ink); text-shadow: 0 0 0 transparent; }
+}
+.when { font-size: 0.72rem; letter-spacing: 0.14em; color: var(--ink-soft); transition: opacity 1.2s ease; }
+.when.hide { opacity: 0; }
+
+.earlier { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.earlier li {
+  display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 12px; text-align: left;
+  font-size: 0.86rem; color: var(--ink-soft); animation: settle 1.2s ease both;
+}
+.earlier time { font-size: 0.7rem; letter-spacing: 0.1em; padding-top: 0.2rem; font-variant-numeric: tabular-nums; }
+.earlier p { margin: 0; font-family: var(--display); overflow-wrap: anywhere; }
+@keyframes settle { from { opacity: 0; transform: translateY(-6px); } }
+
+.proto {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; justify-content: center; align-items: center;
+  border-top: 1px solid var(--hair); padding-top: 12px; width: 100%;
+  font-size: 0.72rem; color: var(--ink-soft); letter-spacing: 0.06em;
+}
+.proto button {
+  font: inherit; color: var(--ink); background: none; border: 0; padding: 4px 2px; cursor: pointer;
+  letter-spacing: 0.06em; border-bottom: 1px solid var(--rake);
+}
+.proto button:focus-visible { outline: 1px dashed var(--ink-soft); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ch { animation-name: ink-calm; animation-duration: 1.2s; }
+  @keyframes ink-calm { from { opacity: 0; } to { opacity: 1; } }
+}
+</style>
+
+<div class="app">
+  <header class="gutter">
+    <span class="mark">BirdLU</span>
+    <span class="tag">Listen · prototype</span>
+  </header>
+
+  <div class="garden" id="garden">
+    <canvas aria-hidden="true"></canvas>
+    <button class="stone" id="stone" aria-label="Listen"></button>
+  </div>
+
+  <div class="lower gutter">
+    <div class="status" id="status" aria-live="polite"><b>Tap the stone to listen</b><span>the phone hears the bird, then writes its letter</span></div>
+
+    <div class="letter">
+      <p class="message still" id="message"></p>
+      <div class="when" id="when"></div>
+    </div>
+
+    <ul class="earlier" id="earlier" aria-label="Earlier letters"></ul>
+
+    <div class="proto">
+      <span>No microphone here: the song is simulated</span>
+      <button id="another">Another song</button>
+      <button id="far">A song too far</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const garden = $("garden"), cv = garden.querySelector("canvas"), ctx = cv.getContext("2d");
+  const stoneBtn = $("stone"), statusEl = $("status"), msgEl = $("message"), whenEl = $("when"), earlierEl = $("earlier");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+
+  const samples = [
+    "merci pour la soirée, à demain",
+    "the river is high today, take the bridge",
+    "je t'ai laissé des cerises sur la table",
+    "come to the garden when the light goes",
+    "le merle est revenu sur le toit",
+  ];
+  let sampleIx = 0;
+
+  // ---- colours from the tokens, re-read when the theme changes
+  let col = {};
+  function readColours() {
+    const s = getComputedStyle(document.documentElement);
+    col = { rake: s.getPropertyValue("--rake").trim(), stone: s.getPropertyValue("--stone").trim(), ink: s.getPropertyValue("--ink-soft").trim() };
+  }
+  readColours();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", readColours);
+  new MutationObserver(readColours).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  // ---- garden geometry
+  let W = 0, H = 0, cx = 0, cy = 0, R0 = 40;
+  function resize() {
+    const r = garden.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = r.width; H = r.height; cx = W / 2; cy = H * 0.5;
+    R0 = Math.max(30, Math.min(58, Math.min(W, H) * 0.12));
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    Object.assign(stoneBtn.style, { left: cx + "px", top: cy + "px", width: R0 * 2.3 + "px", height: R0 * 2.3 + "px" });
+  }
+  new ResizeObserver(resize).observe(garden);
+  resize();
+
+  const stoneR = th => R0 * (1 + 0.05 * Math.sin(2 * th + 0.7) + 0.03 * Math.sin(3 * th + 2.1) + 0.015 * Math.sin(5 * th + 0.3));
+
+  // ---- ripples: one per note heard
+  const ripples = [];
+  let listening = false, breath = 0;
+  function addRipple(amp) {
+    if (reduce.matches) return;
+    ripples.push({ t0: performance.now(), amp, speed: 120 + Math.random() * 30 });
+  }
+
+  const GAP = 9, SEG = 160;
+  function frame(now) {
+    ctx.clearRect(0, 0, W, H);
+    breath += ((listening && !reduce.matches ? 1 : 0) - breath) * 0.02;
+    for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t0 > 5000) ripples.splice(i, 1);
+
+    const maxR = Math.hypot(W, H) / 2 + GAP;
+    const lines = Math.ceil((maxR - R0) / GAP);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = col.rake;
+    for (let k = 1; k <= lines; k++) {
+      const base = R0 + k * GAP + 4;
+      const shapeFade = Math.exp(-k / 6);
+      let off = breath * 0.9 * Math.sin(now * 0.0009 - base * 0.035);
+      for (const rp of ripples) {
+        const age = (now - rp.t0) / 1000, front = R0 + age * rp.speed, d = base - front;
+        off += rp.amp * Math.exp(-age / 1.5) * Math.exp(-(d * d) / (2 * 22 * 22)) * Math.cos(d / 7);
+      }
+      ctx.globalAlpha = 0.95 - 0.55 * (k / lines);
+      ctx.beginPath();
+      for (let j = 0; j <= SEG; j++) {
+        const th = (j / SEG) * Math.PI * 2;
+        const r = base + (stoneR(th) - R0) * shapeFade + off;
+        const x = cx + Math.cos(th) * r, y = cy + Math.sin(th) * r;
+        j ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = col.stone;
+    ctx.beginPath();
+    for (let j = 0; j <= SEG; j++) {
+      const th = (j / SEG) * Math.PI * 2, r = stoneR(th);
+      const x = cx + Math.cos(th) * r, y = cy + Math.sin(th) * r * 0.96;
+      j ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.fill();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ---- status line, cross-faded
+  const STATES = {
+    rest:    ["Tap the stone to listen", "the phone hears the bird, then writes its letter"],
+    waiting: ["Listening", "waiting for a bird"],
+    singing: ["A bird is singing", "keep the phone still"],
+    reading: ["Reading the song", ""],
+    lost:    ["The song was too faint to read", "come closer, and listen again"],
+  };
+  let shownState = "";
+  function setState(name, sub) {
+    const [main, defSub] = STATES[name];
+    const text = sub ?? defSub;
+    if (shownState === name + text) return;
+    shownState = name + text;
+    statusEl.classList.add("fading");
+    setTimeout(() => {
+      statusEl.innerHTML = "";
+      const b = document.createElement("b"); b.textContent = main;
+      const s = document.createElement("span"); s.textContent = text;
+      statusEl.append(b, s);
+      statusEl.classList.remove("fading");
+    }, 450);
+    stoneBtn.setAttribute("aria-label", name === "rest" ? "Listen" : "Stop listening");
+  }
+
+  const clock = d => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  let current = null; // { text, time }
+
+  function writeStill(text, time) {
+    msgEl.className = "message still";
+    msgEl.textContent = text;
+    whenEl.textContent = "heard at " + clock(time);
+    whenEl.classList.remove("hide");
+    current = { text, time };
+  }
+
+  function archiveCurrent() {
+    if (!current) return Promise.resolve();
+    const { text, time } = current; current = null;
+    msgEl.classList.add("leaving"); whenEl.classList.add("hide");
+    return new Promise(res => setTimeout(() => {
+      const li = document.createElement("li");
+      const t = document.createElement("time"); t.textContent = clock(time);
+      const p = document.createElement("p"); p.textContent = text;
+      li.append(t, p);
+      earlierEl.prepend(li);
+      while (earlierEl.children.length > 2) earlierEl.lastChild.remove();
+      msgEl.textContent = ""; msgEl.className = "message";
+      res();
+    }, 900));
+  }
+
+  // letters written in ink, one after another; returns how long it takes
+  function inkIn(text) {
+    msgEl.className = "message"; msgEl.textContent = "";
+    let i = 0;
+    text.split(" ").forEach((w, wi, all) => {
+      const word = document.createElement("span"); word.className = "word";
+      for (const c of w) {
+        const s = document.createElement("span"); s.className = "ch"; s.textContent = c;
+        s.style.animationDelay = (i * 0.11).toFixed(2) + "s";
+        word.appendChild(s); i++;
+      }
+      msgEl.appendChild(word);
+      if (wi < all.length - 1) { msgEl.appendChild(document.createTextNode(" ")); i += 2; }
+    });
+    return i * 110 + 1700;
+  }
+
+  // ---- the simulated song
+  let run = 0;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  async function song(text, lost = false) {
+    const my = ++run;
+    listening = true;
+    setState("waiting");
+    await sleep(1500); if (my !== run) return;
+
+    setState("singing");
+    archiveCurrent();
+    for (const a of [5, 6.5, 5]) { addRipple(lost ? 1.6 : a); await sleep(170); }   // opening call
+    const end = performance.now() + Math.min(7000, 900 + text.length * 150);
+    while (performance.now() < end) {
+      if (my !== run) return;
+      addRipple(lost ? 0.6 + Math.random() * 1 : 2 + Math.random() * 3.5);
+      await sleep(lost ? 160 + Math.random() * 280 : 80 + Math.random() * 190);
+      if (Math.random() < 0.1) await sleep(280);                                     // a word gap
+    }
+    if (!lost) { addRipple(6.5); await sleep(230); addRipple(5); }                   // closing call
+
+    setState("reading");
+    await sleep(1200); if (my !== run) return;
+    if (lost) { setState("lost"); return; }
+
+    const t = new Date();
+    whenEl.textContent = "heard at " + clock(t); whenEl.classList.add("hide");
+    const dur = inkIn(text);
+    current = { text, time: t };
+    setState("waiting", "the letter is written below");
+    await sleep(dur); if (my !== run) return;
+    whenEl.classList.remove("hide");
+    setState("waiting");
+  }
+
+  function nextSample() { const s = samples[sampleIx % samples.length]; sampleIx++; return s; }
+
+  stoneBtn.addEventListener("click", () => {
+    if (listening) {
+      run++; listening = false; setState("rest");
+      if (current) { msgEl.className = "message still"; msgEl.textContent = current.text; whenEl.classList.remove("hide"); }
+      else if (!msgEl.textContent) whenEl.classList.add("hide");
+      return;
+    }
+    song(nextSample());
+  });
+  $("another").addEventListener("click", () => song(nextSample()));
+  $("far").addEventListener("click", () => song("too far", true));
+
+  // the page opens with a letter already heard this morning, as an example
+  const morning = new Date(); morning.setHours(9, 12, 0, 0);
+  writeStill("meet me by the old oak at noon", morning);
+  setState("rest");
+})();
+</script>
